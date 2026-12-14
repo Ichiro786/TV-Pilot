@@ -10,7 +10,8 @@ AAPT2=${AAPT2:-$BT/aapt2}; ZA=${ZIPALIGN:-$BT/zipalign}
 MIN=${MIN_SDK:-30}
 rm -rf out && mkdir -p out/gen out/classes out/dex out/gen/dev/syed/tvpilot/tv
 $AAPT2 compile --dir app/res -o out/res.zip
-$AAPT2 link -o out/base.apk -I "$AJ" --manifest app/AndroidManifest.xml --java out/gen out/res.zip \
+python3 tools/gen_rulebook.py >/dev/null   # app/assets/rulebook/*.json
+$AAPT2 link -o out/base.apk -I "$AJ" --manifest app/AndroidManifest.xml --java out/gen out/res.zip -A app/assets \
   --min-sdk-version "$MIN" --target-sdk-version 34
 javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$AJ:$BT/core-lambda-stubs.jar" -classpath "$AJ" \
   -d out/classes $(find app/src out/gen -name '*.java')
