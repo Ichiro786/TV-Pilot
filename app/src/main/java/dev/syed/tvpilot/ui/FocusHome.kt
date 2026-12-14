@@ -455,7 +455,8 @@ private fun Conversation(state: UiState, onStop: () -> Unit, modifier: Modifier)
             }
         }
         if (state.thinking) item(key = "agent") {
-            Box(Modifier.animateItem(fadeInSpec = tween(300), placementSpec = spring(0.85f, 380f), fadeOutSpec = tween(200))) {
+            // No fade-out: a fading card could linger on top of the reply bubble that replaces it.
+            Box(Modifier.animateItem(fadeInSpec = tween(300), placementSpec = spring(0.85f, 380f), fadeOutSpec = null)) {
                 AgentCard(state, onStop)
             }
         }

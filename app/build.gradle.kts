@@ -11,8 +11,8 @@ android {
         applicationId = "dev.syed.tvpilot"
         minSdk = 26
         targetSdk = 37
-        versionCode = 13
-        versionName = "1.0.2"
+        versionCode = 15
+        versionName = "1.0.4"
         // Phones only: keeps the on-device text recogniser's native code small.
         // -PabiSplits builds one APK per ABI (for releases); otherwise one APK with both.
         if (project.findProperty("abiSplits") == null) ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
@@ -85,4 +85,24 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
     // On-device text recognition for reading titles off TV screenshots
     implementation("com.google.mlkit:text-recognition:16.0.1")
+}
+
+// The TV companion (an accessibility service) ships inside the phone app; the phone installs it on the TV over ADB.
+abstract class CopyCompanionApk : DefaultTask() {
+    @get:InputDirectory abstract val apkDir: DirectoryProperty
+    @get:OutputDirectory abstract val outDir: DirectoryProperty
+    @TaskAction fun copy() {
+        val apk = apkDir.get().asFile.listFiles { f -> f.name.endsWith(".apk") }?.firstOrNull()
+            ?: error("companion APK not built")
+        val out = outDir.get().asFile
+        out.deleteRecursively(); out.mkdirs()
+        apk.copyTo(out.resolve("companion.apk"), overwrite = true)
+    }
+}
+val copyCompanionApk = tasks.register<CopyCompanionApk>("copyCompanionApk") {
+    dependsOn(":companion:assembleRelease")
+    apkDir.set(project(":companion").layout.buildDirectory.dir("outputs/apk/release"))
+}
+androidComponents {
+    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(copyCompanionApk, CopyCompanionApk::outDir) }
 }

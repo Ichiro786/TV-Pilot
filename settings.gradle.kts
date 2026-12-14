@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "TV Pilot"
-include(":app")
+include(":app", ":companion")

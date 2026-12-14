@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.map
 enum class BrainMode { DECISION, CHAT }
 /** GOOGLE = the phone's own recogniser; GEMINI = audio sent to the Gemini API. */
 enum class SpeechEngine { PARAKEET, GOOGLE, GEMINI }
+/** Who double-checks the vision agent: nobody, Liquid's hosted d1-ultra, or the user's own d1 server. */
+enum class RefereeProvider { OFF, LIQUID, SELF }
 
 data class Settings(
     val tvHost: String = "",
@@ -45,6 +47,12 @@ data class Settings(
     /** Send remote keys over Bluetooth HID instead of ADB. */
     val btRemote: Boolean = false,
     val btAddress: String = "",
+    /** Install the TV companion and steer by the TV's real focus. */
+    val precise: Boolean = true,
+    /** Decision-model referee: matches misheard titles to what's on screen and checks "done" claims. */
+    val referee: RefereeProvider = RefereeProvider.LIQUID,
+    val liquidKey: String = "",
+    val liquidModel: String = "d1-ultra",
 )
 
 const val GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
@@ -77,6 +85,10 @@ class SettingsStore(private val context: Context) {
         val instructions = stringPreferencesKey("custom_instructions")
         val bt = booleanPreferencesKey("bt_remote")
         val btAddr = stringPreferencesKey("bt_address")
+        val precise = booleanPreferencesKey("precise_nav")
+        val referee = stringPreferencesKey("referee")
+        val liquidKey = stringPreferencesKey("liquid_key")
+        val liquidModel = stringPreferencesKey("liquid_model")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { p ->
@@ -104,6 +116,10 @@ class SettingsStore(private val context: Context) {
             customInstructions = p[K.instructions] ?: "",
             btRemote = p[K.bt] ?: false,
             btAddress = p[K.btAddr] ?: "",
+            precise = p[K.precise] ?: true,
+            referee = runCatching { RefereeProvider.valueOf(p[K.referee] ?: "LIQUID") }.getOrDefault(RefereeProvider.LIQUID),
+            liquidKey = p[K.liquidKey] ?: "",
+            liquidModel = (p[K.liquidModel] ?: "d1-ultra").ifBlank { "d1-ultra" },
         )
     }
 
@@ -131,6 +147,10 @@ class SettingsStore(private val context: Context) {
             p[K.instructions] = s.customInstructions.trim()
             p[K.bt] = s.btRemote
             p[K.btAddr] = s.btAddress.trim().uppercase()
+            p[K.precise] = s.precise
+            p[K.referee] = s.referee.name
+            p[K.liquidKey] = s.liquidKey.trim()
+            p[K.liquidModel] = s.liquidModel.trim()
         }
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.syed.tvpilot.data.BrainMode
+import dev.syed.tvpilot.data.RefereeProvider
 import dev.syed.tvpilot.data.GEMINI_URL
 import dev.syed.tvpilot.data.SpeechEngine
 import dev.syed.tvpilot.data.Settings
@@ -135,6 +136,38 @@ fun SettingsScreen(
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
+            }
+
+            if (s.brainMode == BrainMode.CHAT) Section("Referee") {
+                Text("A decision model double-checks the agent: it matches misheard titles to what's on screen (\"la bhriya\" → La Brea), spots the target while scrolling rows, and refuses a fake \"done\".",
+                    style = MaterialTheme.typography.bodySmall)
+                val opts = listOf(RefereeProvider.OFF to "Off", RefereeProvider.LIQUID to "Liquid API", RefereeProvider.SELF to "My d1 server")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    opts.forEachIndexed { i, (v, label) ->
+                        SegmentedButton(
+                            selected = s.referee == v, onClick = { s = s.copy(referee = v) },
+                            shape = SegmentedButtonDefaults.itemShape(i, opts.size),
+                        ) { Text(label) }
+                    }
+                }
+                when (s.referee) {
+                    RefereeProvider.LIQUID -> {
+                        OutlinedTextField(
+                            value = s.liquidKey, onValueChange = { s = s.copy(liquidKey = it) },
+                            label = { Text("Liquid API key") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            supportingText = { Text("From console.liquid.ai → API Keys (starts with liquid_)") },
+                        )
+                        OutlinedTextField(
+                            value = s.liquidModel, onValueChange = { s = s.copy(liquidModel = it) },
+                            label = { Text("Model") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            supportingText = { Text("d1-ultra (sharpest) or d1 (half the price)") },
+                        )
+                    }
+                    RefereeProvider.SELF -> Text("Uses the d1 server below (text only, no screenshots).", style = MaterialTheme.typography.bodySmall)
+                    RefereeProvider.OFF -> {}
+                }
             }
 
             Section("Custom instructions") {
@@ -261,6 +294,11 @@ fun SettingsScreen(
             Section("Behaviour") {
                 Toggle("Speak replies", s.speakReplies) { s = s.copy(speakReplies = it) }
                 Toggle("Auto-play first YouTube result", s.autoPlayFirst) { s = s.copy(autoPlayFirst = it) }
+                Toggle("Precise navigation", s.precise) { s = s.copy(precise = it) }
+                Text(
+                    "Installs a small TV Pilot Companion on the TV so the agent knows exactly what's selected, even in Netflix, Prime and JioHotstar.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
 
             Button(

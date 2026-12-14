@@ -170,6 +170,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (old.btRemote && !s.btRemote) dev.syed.tvpilot.tv.BtRemote.stop()
         if (s.btRemote && !old.btRemote) dev.syed.tvpilot.tv.BtRemote.start(getApplication(), s.btAddress)
         if (s.tvHost != old.tvHost || s.tvPort != old.tvPort || _ui.value.connection !is Connection.Connected) connect(s)
+        else if (s.precise && !old.precise) setUpCompanion()
     }
 
     fun connect(s: Settings? = null) = viewModelScope.launch {
@@ -184,10 +185,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val apps = runCatching { AppCatalog.forPackages(tv.installedPackages()) }.getOrDefault(emptyList())
                 _ui.update { it.copy(connection = Connection.Connected(cfg.tvHost), apps = apps) }
                 refreshOnScreen()
+                if (cfg.precise) setUpCompanion()
             }
             .onFailure { e ->
                 _ui.update { it.copy(connection = Connection.Failed(e.message ?: "Couldn't reach the TV")) }
             }
+    }
+
+    private var companionJob: kotlinx.coroutines.Job? = null
+    private var lastCompanionRetry = 0L
+
+    /** Installs and starts the TV companion in the background. Says something only if it fails. */
+    private fun setUpCompanion() {
+        if (companionJob?.isActive == true) return
+        companionJob = viewModelScope.launch {
+            try {
+                tv.ensureCompanion()?.let { say("Precise navigation is off for now: $it.", error = true) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                say("Precise navigation is off for now: ${e.message ?: "setup failed"}.", error = true)
+            }
+        }
     }
 
     private suspend fun refreshOnScreen() {
@@ -208,14 +227,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var job: kotlinx.coroutines.Job? = null
 
     fun stop() {
+        val running = job?.isActive == true
         job?.cancel()
+        // A blocking ADB read can't see the cancel; closing the socket under it frees the app right away.
+        if (running) tv.abort()
         _ui.update { it.copy(thinking = false, status = null) }
     }
 
     fun send(command: String) {
         val text = command.trim()
         if (text.isEmpty()) return
-        job?.cancel()
+        if (job?.isActive == true) { job?.cancel(); tv.abort() }
         _ui.update { it.copy(lines = it.lines + ChatLine(true, text), thinking = true, status = null, steps = emptyList(), shot = null) }
         job = viewModelScope.launch {
             val s = settings.value
@@ -228,15 +250,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 QuickCommands.match(text)?.let { executePlan(it, s); return@launch }
 
                 if (s.brainMode == BrainMode.CHAT && s.chatKey.isNotBlank() && s.chatUrl.isNotBlank()) {
+                    // The companion stopped answering (TV restarted, service turned off): quietly bring it back.
+                    if (s.precise && !tv.companionReady && companionJob?.isActive != true &&
+                        System.currentTimeMillis() - lastCompanionRetry > 120_000) {
+                        lastCompanionRetry = System.currentTimeMillis()
+                        _ui.update { it.copy(status = "Waking the TV companion…") }
+                        try { tv.ensureCompanion() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+                    }
                     val agent = VisionAgent(
                         s.chatUrl, s.chatKey, s.chatModel, tv, _ui.value.apps,
                         onStep = { st -> _ui.update { it.copy(status = st) } },
                         onDone = { d -> _ui.update { it.copy(steps = (it.steps + d).takeLast(8)) } },
                         onShot = { jpg ->
-                            val bmp = android.graphics.BitmapFactory.decodeByteArray(jpg, 0, jpg.size)
+                            // null = the app blocks screenshots; hide the old frame rather than show a stale one.
+                            val bmp = jpg?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
                             _ui.update { it.copy(shot = bmp) }
                         },
                         instructions = s.customInstructions,
+                        precise = s.precise,
+                        referee = dev.syed.tvpilot.brain.Referee.from(s.referee, s.liquidKey, s.liquidModel, s.serverUrl, s.apiKey),
                     )
                     try {
                         val r = agent.run(text, _ui.value.onScreen)
